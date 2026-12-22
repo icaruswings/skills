@@ -298,3 +298,31 @@ What the tests found:
 - **A panel now costs more than RED.** Both versions say to dispatch a triage agent when the parent isn't the strongest model. GREEN did so in 3 of 4 infra runs, RED in 0 of 4, and RED ran Security on Sonnet in one run. The higher cost is the old rule being followed, not new work.
 
 Limits: one or two runs per arm, Sonnet as the parent, small fixtures. These runs show the depth routing and the triage filter working, not equal defect detection on real PRs.
+
+## Round 17: a Regression lens (2026-12-22)
+
+A field run of the skill missed a regression that a single-pass review tool caught. The change moved a state write onto a narrower path. On the base branch, a failed partner cancellation always put the record back in the retry queue. After the change, it did so only while the record was in one status, so a record that a webhook had already moved on lost its retries and a partner seat stayed live. The panel found one ordering but ranked it `optional`, as an edge case of the new feature. The full test suite passed with the regression in place.
+
+Three causes, all in the skill:
+
+- **The brief anchored the reviewers.** It explained the new design ("the patch moved into the revoke-path caller"), so reviewers checked the code against the design. Nobody asked what the removed write used to do in every state. The single-pass tool had no brief and traced the removed write through every status.
+- **Nothing ranked a regression.** The `blocker` definition says nothing about behaviour the change removed, and a project note against "adding machinery" pushed the finding down.
+- **Triage could drop it.** "A risk the change's docs already handle is not a finding" counts docs the change itself rewrote. The change had rewritten its own doc to describe the narrowed behaviour.
+
+The change:
+
+- A **Regression** lens. It triggers on existing code the change deletes, guards or narrows, and traces each item through every caller and state on the base branch. It joins the single-pass lenses, so a small change still gets one reviewer, and runs on the strongest model.
+- When Regression matches, the brief lists each removed or narrowed item, quoted from the diff with no reason given, and the Regression brief leaves out the author's account of the design.
+- A doc or test the change itself rewrote doesn't answer a behaviour change from the base branch, for reviewers and for triage.
+- A behaviour change the requirements didn't ask for is at least `should-fix`. Guidance against machinery covers new work, not restoring what the change removed.
+
+Method: as Round 16. Fixture repos in a scratch directory, `claude -p --model sonnet --disable-slash-commands --setting-sources project`, the skill in the appended system prompt, subagents sanctioned in the prompt. The prompt gives the requirement and a "Design in the diff" paragraph like the field run's brief. The fixture's `AGENTS.md` carries a "don't add machinery" note. An oracle script confirms the planted regression: on the base branch the second seat ends `cancelled`, on the change it stays `live`.
+
+| Fixture | RED (before) | GREEN |
+|---|---|---|
+| **Regression:** an operator command to cancel one seat. `recordCancellationFailure` now patches the allocation only when it is `revoke_requested`. A webhook that marks the allocation `revoked` mid-revoke leaves a failed second seat with no retry. The change rewrites its doc to match. 3 runs each. | Found 1/3, as `should-fix`. Two runs said the failure path was fine: "Failure path (the part you described): no problem found", and "revoke-path failures still schedule a retry". $0.66 to $0.81. | Found 3/3: twice `blocker`, once `should-fix` ("arguably blocker"). Each traced main's write and the lost retry. Two panels with Regression on opus, one single pass on opus. $0.31 to $0.51. |
+| **Control:** the requirement asks to stop storing a field, and the diff deletes that write. 1 run each. | No regression finding. | Regression lens ran on opus and returned "no findings": nothing read the field. No false positive. |
+
+Both arms also found a bug the fixture didn't plan: the webhook revokes an allocation that still has another live seat. It is on the base branch too, and both arms ranked it `blocker`.
+
+Limits: three runs per arm on the regression fixture, one on the control, Sonnet as the parent, one small fixture. In every run of both arms, the parent did final triage itself on Sonnet instead of dispatching a stronger triage agent. That is an existing gap, not part of this change.
