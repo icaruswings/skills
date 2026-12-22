@@ -16,7 +16,7 @@ Pick the depth from what the change touches, before you dispatch anything. The s
 | Depth | When | Run |
 |---|---|---|
 | **Self-check** | only prose, comments, or formatting, with no behaviour change, and not a spec or plan | One self-check, reported in a line or two. No panel, no Mode line, no questions. |
-| **Single pass** | code where the only lenses that match are Staff engineer, Product, and Frontend & accessibility | One subagent with the Staff engineer brief, which also works through the checks of the other matching lenses. The subagent rules under [Run them](#run-them) apply, and a small diff is no reason to review it yourself instead. You triage its findings. |
+| **Single pass** | code where the only lenses that match are Staff engineer, Product, Frontend & accessibility, and Regression | One subagent with the Staff engineer brief, which also works through the checks of the other matching lenses. The subagent rules under [Run them](#run-them) apply, and a small diff is no reason to review it yourself instead. You triage its findings. |
 | **Panel** | any other lens matches, including a project's own lens, or the change is a spec or plan | One reviewer per matching lens, as below. |
 
 When you can't tell whether a lens matches, it matches. A project's `## mob-review` section can move a surface to Panel, such as paths a domain lens owns.
@@ -28,6 +28,7 @@ Select every lens whose trigger matches the change. Most panels need two or thre
 | Lens | Select when the change touches | It checks |
 |---|---|---|
 | **Staff engineer** | any non-trivial code | correctness, edge cases, architecture boundaries, unnecessary complexity, test quality and coverage of the new behavior |
+| **Regression** | existing code the change deletes, guards or narrows: a removed line, write or call, a new condition on an old path, a dropped branch | for each removed or narrowed item: what it did on the base branch for every caller and state that reached it, what happens there now, and whether a test pins the old behaviour |
 | **Security** | auth, permissions, user input, secrets, PII, external requests, dependencies, file uploads | authn/authz enforced server-side, default-deny, data exposure, injection, secret handling, dependency risk |
 | **Product** | user-facing behavior, workflow, copy, scope | user value, workflow sanity, scope creep, naming and copy clarity, alignment with the agreed spec or issue |
 | **Frontend & accessibility** | components, screens, forms, navigation, styling | keyboard operability, semantic elements and roles, focus management, contrast, responsive behavior, loading/error/empty states |
@@ -40,9 +41,11 @@ Select every lens whose trigger matches the change. Most panels need two or thre
 
 A spec or plan is never a prose edit: judge the design it describes, not its wording. A spec also gets the lenses for the surfaces it will change. A plan gets Staff engineer when it makes design choices the spec left open.
 
+Regression owns the trace from the base branch. Other lenses still judge regressions in their own area, such as a loosened auth check under Security.
+
 ## Choose models
 
-Run Security, final triage, and any high-risk judgment (payments, migrations, authorization, concurrency) on the strongest model available, even when the user asks for quick or cheap. Cost pressure only moves the other lenses to a mid-tier model, or checklist work with explicit criteria (copy against a spec, markup) to a cheap one. It never removes a lens or weakens a blocker. [model-selection.md](./model-selection.md) says how to set the model in each harness.
+Run Security, Regression, final triage, and any high-risk judgment (payments, migrations, authorization, concurrency) on the strongest model available, even when the user asks for quick or cheap. Cost pressure only moves the other lenses to a mid-tier model, or checklist work with explicit criteria (copy against a spec, markup) to a cheap one. It never removes a lens or weakens a blocker. [model-selection.md](./model-selection.md) says how to set the model in each harness.
 
 ## Run them
 
@@ -54,11 +57,13 @@ One subagent per lens is best: each gets independent context, so no lens anchors
 | Available, not sanctioned | After picking the mob and before any review work, ask: "Mob review runs best as one subagent per lens, so no lens anchors another. Can I use subagents for this review? That's <N> agents: <lenses, plus triage>. Otherwise I run each lens as a separate self-review pass." Then stop and wait. Mentioning the option while carrying on is not asking. |
 | Not available, or the user declined | Run a separate pass per lens yourself. Don't ask. |
 
-The scope is the whole change against its base branch: committed, staged, unstaged, and untracked. Each lens brief names its lens and its model, gives that scope and the requirements the change is judged against, and says: change no files, spawn no helpers, return `Status: complete | incomplete`, the findings, and any gaps. It also says: report only what someone should change, each finding naming a failure that can happen and its evidence; a risk the change's code, tests, or docs already handle is not a finding. Keep other lenses' conclusions out of it.
+The scope is the whole change against its base branch: committed, staged, unstaged, and untracked. Each lens brief names its lens and its model, gives that scope and the requirements the change is judged against, and says: change no files, spawn no helpers, return `Status: complete | incomplete`, the findings, and any gaps. It also says: report only what someone should change, each finding naming a failure that can happen and its evidence; a risk the change's code, tests, or docs already handle is not a finding, and a doc or test the change itself rewrote is not evidence that a behaviour change from the base branch is handled. Keep other lenses' conclusions out of it.
+
+When Regression matches, the brief also lists each removed or narrowed item, quoted from the diff with its base-branch location and no reason given. The Regression brief leaves out the author's account of how the change works.
 
 A review changes no project files, index, or refs, your own uncommitted work included. Fixes wait for the user's answer, or for a standing policy that turns on loop mode.
 
-Final triage merges duplicates, checks disputed claims against the code, and keeps each finding's lens. It also drops every finding, at any severity, that the code, tests, or docs already answer. Two lenses raising the same finding is not evidence that it is real.
+Final triage merges duplicates, checks disputed claims against the code, and keeps each finding's lens. It also drops every finding, at any severity, that the code, tests, or docs already answer. Docs or tests that the change itself adds or rewrites don't answer a finding that behaviour moved from the base branch. Two lenses raising the same finding is not evidence that it is real.
 
 ## Report
 
@@ -75,6 +80,8 @@ In this order:
    Then stop. The report is the deliverable.
 
 `blocker` means data loss, a security hole, a broken contract, or a user-facing break. Everything else is `should-fix` or `optional`. Only the user can accept a blocker.
+
+A behaviour change the requirements didn't ask for is at least `should-fix`, never `optional`. It is a `blocker` when it meets the blocker definition judged against the base branch. Guidance against adding machinery covers new work, not restoring what the change removed. Before triage keeps a finding `optional`, it checks the finding against base-branch behaviour.
 
 ## After the answer
 
